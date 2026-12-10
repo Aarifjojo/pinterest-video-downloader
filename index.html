@@ -122,9 +122,14 @@
     </div>
 
     <script>
-    // Static (GitHub Pages) version: no server. The page HTML is fetched
-    // through a public CORS proxy and the video URL is extracted in the
-    // browser with the same patterns the Flask app used server-side.
+    // How it works (no server, GitHub Pages friendly):
+    // 1. The numeric pin ID is taken from the URL, or resolved from a
+    //    pin.it short link via a public reader service.
+    // 2. The video file is read from Pinterest's own public widget API
+    //    (widgets.pinterest.com/v3/pidgets/pins/info), which allows
+    //    cross-origin requests. Pinterest now serves videos as 720p MP4
+    //    files (v1.pinimg.com ... expMp4 ... _720w.mp4) — the old page
+    //    HTML scraping no longer finds any video URL.
     document.addEventListener('DOMContentLoaded', function () {
         var form = document.getElementById('download-form');
         var input = document.getElementById('pinterest-url');
@@ -151,15 +156,23 @@
             }
             showLoader();
             try {
-                var html = await fetchPageHtml(url);
-                if (!html) { showError('Could not load that Pinterest page. Please check the link and try again.'); return; }
-                var videoUrl = extractVideoUrl(html);
-                if (!videoUrl) { showError('No video found on this Pinterest page. Please make sure the URL contains a video.'); return; }
-                if (videoUrl.indexOf('http') !== 0) {
-                    videoUrl = videoUrl.indexOf('//') === 0 ? 'https:' + videoUrl : 'https://' + videoUrl;
+                var pinId = await resolvePinId(url);
+                if (!pinId) {
+                    showError('Could not open this short link. Please open the pin in Pinterest and paste the full pinterest.com link here.');
+                    return;
                 }
-                var thumbUrl = extractThumbnailUrl(html, videoUrl);
-                showResult(videoUrl, thumbUrl);
+                var pin = await fetchPinInfo(pinId);
+                if (!pin) { showError('Pin not found. Please check the link and try again.'); return; }
+                var found = findVideo(pin);
+                if (!found.mp4) {
+                    if (found.hls) {
+                        showError('This video is only available as a stream and cannot be downloaded as a file.');
+                    } else {
+                        showError('No video found on this Pinterest page. Please make sure the URL contains a video.');
+                    }
+                    return;
+                }
+                showResult(found.mp4, found.thumb);
             } catch (err) {
                 showError('An error occurred. Please try again.');
             }
@@ -171,93 +184,70 @@
             if (player.src) { player.classList.remove('hidden'); thumbWrap.classList.add('hidden'); player.play().catch(function () {}); }
         });
 
-        // Fetch the Pinterest page through a public CORS proxy (tried in order).
-        async function fetchPageHtml(url) {
-            var proxies = [
-                'https://api.allorigins.win/raw?url=',
-                'https://corsproxy.io/?url='
-            ];
-            for (var i = 0; i < proxies.length; i++) {
+        // Get the numeric pin ID. Full pinterest.com links carry it directly.
+        // pin.it short links must be resolved to their final URL first.
+        async function resolvePinId(url) {
+            var m = url.match(/pinterest\.[a-z.]+\/pin\/(\d+)/i);
+            if (m) { return m[1]; }
+            if (/pin\.it\//i.test(url)) {
+                // Public reader service: returns the final URL of the short link.
                 try {
-                    var res = await fetch(proxies[i] + encodeURIComponent(url), { headers: { 'Accept': 'text/html' } });
+                    var res = await fetch('https://r.jina.ai/' + url);
                     if (res.ok) {
                         var text = await res.text();
-                        if (text && text.length > 500) { return text; }
+                        var fm = text.match(/Final URL:\s*(\S+)/);
+                        var src = fm ? fm[1] : text;
+                        var idm = src.match(/\/pin\/(\d+)/);
+                        if (idm) { return idm[1]; }
                     }
-                } catch (e) { /* try next proxy */ }
-            }
-            return null;
-        }
-
-        // Same extraction patterns as the Flask app (app.py).
-        function extractVideoUrl(html) {
-            var patterns = [
-                /(https:\/\/v\.pinimg\.com\/[^"'\s]+\.mp4)/,
-                /(https:\/\/i\.pinimg\.com\/[^"'\s]+\.mp4)/,
-                /(https:\/\/media\.giphy\.com\/[^"'\s]+\.mp4)/,
-                /(https:\/\/s\.pinimg\.com\/[^"'\s]+\.mp4)/,
-                /property="og:video(?::secure_url)?"\s+content="([^"]+\.mp4)"/,
-                /<meta\s+name="twitter:player:stream"\s+content="([^"]+\.mp4)"/,
-                /<video[^>]*>\s*<source[^>]*src="([^"]+)"/,
-                /<video[^>]*src="([^"]+)"/
-            ];
-            for (var i = 0; i < patterns.length; i++) {
-                var m = html.match(patterns[i]);
-                if (m && m[1] && m[1].indexOf('.mp4') !== -1) { return decodeURIComponent(m[1]); }
-            }
-            // JSON-LD / embedded JSON: contentUrl
-            var jsonScripts = html.match(/<script[^>]*type="application\/json"[^>]*>([\s\S]*?)<\/script>/g) || [];
-            for (var j = 0; j < jsonScripts.length; j++) {
-                var inner = jsonScripts[j].replace(/<script[^>]*>/, '').replace(/<\/script>/, '');
+                } catch (e) { /* try next resolver */ }
+                // Fallback reader service.
                 try {
-                    var data = JSON.parse(inner);
-                    var found = findVideoInJson(data, 0);
-                    if (found) { return found; }
-                } catch (e) { /* not JSON, skip */ }
-            }
-            return null;
-        }
-
-        function findVideoInJson(data, depth) {
-            if (depth > 8 || !data) { return null; }
-            if (typeof data === 'string') {
-                if (data.indexOf('.mp4') !== -1 && /^https?:\/\//.test(data)) { return data; }
-                return null;
-            }
-            if (Array.isArray(data)) {
-                for (var i = 0; i < data.length; i++) {
-                    var r = findVideoInJson(data[i], depth + 1);
-                    if (r) { return r; }
-                }
-                return null;
-            }
-            if (typeof data === 'object') {
-                var keys = ['contentUrl', 'video_url', 'url', 'src'];
-                for (var k = 0; k < keys.length; k++) {
-                    var v = data[keys[k]];
-                    if (typeof v === 'string' && v.indexOf('.mp4') !== -1) { return v; }
-                }
-                if (data.videos && typeof data.videos === 'object') {
-                    var qs = ['max_quality', 'high_quality', 'medium_quality', 'low_quality'];
-                    for (var q = 0; q < qs.length; q++) {
-                        if (data.videos[qs[q]] && data.videos[qs[q]].url) { return data.videos[qs[q]].url; }
+                    var res2 = await fetch('https://api.allorigins.win/get?url=' + encodeURIComponent(url));
+                    if (res2.ok) {
+                        var j = await res2.json();
+                        var idm2 = (j.contents || '').match(/pinterest\.com\/pin\/(\d+)/);
+                        if (idm2) { return idm2[1]; }
                     }
-                }
-                for (var key in data) {
-                    var res = findVideoInJson(data[key], depth + 1);
-                    if (res) { return res; }
-                }
+                } catch (e) { /* no more resolvers */ }
             }
             return null;
         }
 
-        function extractThumbnailUrl(html, videoUrl) {
-            var m = html.match(/<meta\s+property="og:image"\s+content="([^"]+)"/);
-            if (m) { return decodeURIComponent(m[1]); }
-            m = html.match(/<meta\s+name="twitter:image"\s+content="([^"]+)"/);
-            if (m) { return decodeURIComponent(m[1]); }
-            if (videoUrl && videoUrl.indexOf('.mp4') !== -1) { return videoUrl.replace(/\.mp4.*$/, '.jpg'); }
-            return null;
+        // Pinterest's public widget API. It sends Access-Control-Allow-Origin: *
+        // so a plain browser page can call it directly.
+        async function fetchPinInfo(pinId) {
+            var res = await fetch('https://widgets.pinterest.com/v3/pidgets/pins/info/?pin_ids=' + pinId);
+            if (!res.ok) { return null; }
+            var j = await res.json();
+            if (!j.data || !j.data.length) { return null; }
+            return j.data[0];
+        }
+
+        // Walk the pin JSON and pick the best downloadable MP4.
+        // Prefers the 720p file (expMp4 ... _720w.mp4), then any MP4.
+        // Also collects the video thumbnail and notes HLS-only videos.
+        function findVideo(pin) {
+            var bestMp4 = null, anyMp4 = null, bestThumb = null, hls = null;
+            function walk(o) {
+                if (typeof o === 'string') {
+                    if (o.indexOf('http') === 0) {
+                        if (o.indexOf('.mp4') !== -1) {
+                            if (/expMp4|720w|720p/i.test(o)) { if (!bestMp4) { bestMp4 = o; } }
+                            else if (!anyMp4) { anyMp4 = o; }
+                        } else if (o.indexOf('videos/thumbnails') !== -1) {
+                            if (!bestThumb) { bestThumb = o; }
+                        } else if (o.indexOf('.m3u8') !== -1) {
+                            if (!hls) { hls = o; }
+                        }
+                    }
+                    return;
+                }
+                if (Array.isArray(o)) { o.forEach(walk); return; }
+                if (o && typeof o === 'object') { Object.keys(o).forEach(function (k) { walk(o[k]); }); }
+            }
+            walk(pin);
+            return { mp4: bestMp4 || anyMp4, thumb: bestThumb, hls: hls };
         }
 
         function showLoader() {
