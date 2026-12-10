@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pinterest Video Downloader | Download Pinterest Videos Easily</title>
+    <meta name="description" content="Free online tool to download Pinterest videos. Just paste the Pinterest video URL and download high-quality videos instantly.">
+    <meta name="keywords" content="Pinterest video downloader, download Pinterest videos, Pinterest video saver, Pinterest MP4 downloader">
+    <meta name="robots" content="index, follow">
+    <meta property="og:title" content="Pinterest Video Downloader">
+    <meta property="og:description" content="Download Pinterest videos with just one click">
+    <meta property="og:type" content="website">
+    <link rel="stylesheet" href="static/css/style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="logo">
+                <i class="fab fa-pinterest"></i>
+                <h1>Pinterest Video Downloader</h1>
+            </div>
+            <p>Download any Pinterest video with just one click</p>
+        </header>
+
+        <main>
+            <div class="download-box">
+                <form id="download-form">
+                    <div class="input-group">
+                        <input type="url" id="pinterest-url" placeholder="Paste Pinterest video URL here..." required>
+                        <button type="submit" id="download-btn">
+                            <i class="fas fa-download"></i> Download
+                        </button>
+                    </div>
+                </form>
+
+                <div id="loader" class="hidden">
+                    <div class="spinner"></div>
+                    <p>Processing your video...</p>
+                </div>
+
+                <div id="result" class="hidden">
+                    <div class="video-preview">
+                        <div class="thumbnail-container" id="thumbnail-wrap">
+                            <img id="video-thumbnail" src="" alt="Video thumbnail">
+                            <div class="play-icon">
+                                <i class="fas fa-play"></i>
+                            </div>
+                        </div>
+                        <video id="video-player" class="hidden" controls playsinline preload="metadata" style="width:100%;max-width:320px;border-radius:8px;"></video>
+                        <div class="video-info">
+                            <h3 id="video-title">Pinterest Video</h3>
+                            <div class="video-meta">
+                                <span id="video-size"><i class="fas fa-file"></i> Unknown</span>
+                                <span id="video-type"><i class="fas fa-video"></i> MP4</span>
+                            </div>
+                        </div>
+                    </div>
+                    <a id="download-link" class="download-button" target="_blank" rel="noopener">
+                        <i class="fas fa-download"></i> Download Video
+                    </a>
+                    <button id="new-search" class="secondary-button">
+                        <i class="fas fa-search"></i> Download Another Video
+                    </button>
+                </div>
+
+                <div id="error-message" class="hidden">
+                    <div class="error-icon">
+                        <i class="fas fa-exclamation-circle"></i>
+                    </div>
+                    <p id="error-text"></p>
+                    <button id="try-again" class="secondary-button">
+                        <i class="fas fa-redo"></i> Try Again
+                    </button>
+                </div>
+            </div>
+
+            <div class="how-to-use">
+                <h2><i class="fas fa-info-circle"></i> How to Download Pinterest Videos</h2>
+                <ol>
+                    <li><i class="fas fa-copy"></i> Copy the Pinterest video URL from your browser</li>
+                    <li><i class="fas fa-paste"></i> Paste the URL in the input box above</li>
+                    <li><i class="fas fa-mouse-pointer"></i> Click the "Download" button</li>
+                    <li><i class="fas fa-download"></i> Click on the "Download Video" button that appears</li>
+                </ol>
+            </div>
+
+            <div class="features">
+                <h2><i class="fas fa-star"></i> Features</h2>
+                <div class="feature-grid">
+                    <div class="feature-item">
+                        <i class="fas fa-bolt"></i>
+                        <h3>Fast Download</h3>
+                        <p>Download Pinterest videos in seconds</p>
+                    </div>
+                    <div class="feature-item">
+                        <i class="fas fa-mobile-alt"></i>
+                        <h3>Mobile Friendly</h3>
+                        <p>Works perfectly on all devices</p>
+                    </div>
+                    <div class="feature-item">
+                        <i class="fas fa-shield-alt"></i>
+                        <h3>Secure</h3>
+                        <p>No registration or personal data required</p>
+                    </div>
+                    <div class="feature-item">
+                        <i class="fas fa-infinity"></i>
+                        <h3>Unlimited</h3>
+                        <p>No limits on downloads</p>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <footer>
+            <p>&copy; 2023 Pinterest Video Downloader. This tool is for personal use only.</p>
+            <p>Not affiliated with Pinterest.</p>
+        </footer>
+    </div>
+
+    <script>
+    // Static (GitHub Pages) version: no server. The page HTML is fetched
+    // through a public CORS proxy and the video URL is extracted in the
+    // browser with the same patterns the Flask app used server-side.
+    document.addEventListener('DOMContentLoaded', function () {
+        var form = document.getElementById('download-form');
+        var input = document.getElementById('pinterest-url');
+        var loader = document.getElementById('loader');
+        var result = document.getElementById('result');
+        var errorBox = document.getElementById('error-message');
+        var errorText = document.getElementById('error-text');
+        var thumb = document.getElementById('video-thumbnail');
+        var thumbWrap = document.getElementById('thumbnail-wrap');
+        var player = document.getElementById('video-player');
+        var titleEl = document.getElementById('video-title');
+        var sizeEl = document.getElementById('video-size');
+        var typeEl = document.getElementById('video-type');
+        var dlLink = document.getElementById('download-link');
+
+        form.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            var url = input.value.trim();
+            if (!url) { showError('Please enter a Pinterest video URL'); return; }
+            if (!/^https?:\/\//i.test(url)) { url = 'https://' + url; }
+            if (!/^https?:\/\/(www\.)?(pinterest\.(com|ca|co\.uk|fr|de|ch|jp|au|in)|pin\.it)/i.test(url)) {
+                showError('Please enter a valid Pinterest video URL');
+                return;
+            }
+            showLoader();
+            try {
+                var html = await fetchPageHtml(url);
+                if (!html) { showError('Could not load that Pinterest page. Please check the link and try again.'); return; }
+                var videoUrl = extractVideoUrl(html);
+                if (!videoUrl) { showError('No video found on this Pinterest page. Please make sure the URL contains a video.'); return; }
+                if (videoUrl.indexOf('http') !== 0) {
+                    videoUrl = videoUrl.indexOf('//') === 0 ? 'https:' + videoUrl : 'https://' + videoUrl;
+                }
+                var thumbUrl = extractThumbnailUrl(html, videoUrl);
+                showResult(videoUrl, thumbUrl);
+            } catch (err) {
+                showError('An error occurred. Please try again.');
+            }
+        });
+
+        document.getElementById('new-search').addEventListener('click', resetForm);
+        document.getElementById('try-again').addEventListener('click', resetForm);
+        thumbWrap.addEventListener('click', function () {
+            if (player.src) { player.classList.remove('hidden'); thumbWrap.classList.add('hidden'); player.play().catch(function () {}); }
+        });
+
+        // Fetch the Pinterest page through a public CORS proxy (tried in order).
+        async function fetchPageHtml(url) {
+            var proxies = [
+                'https://api.allorigins.win/raw?url=',
+                'https://corsproxy.io/?url='
+            ];
+            for (var i = 0; i < proxies.length; i++) {
+                try {
+                    var res = await fetch(proxies[i] + encodeURIComponent(url), { headers: { 'Accept': 'text/html' } });
+                    if (res.ok) {
+                        var text = await res.text();
+                        if (text && text.length > 500) { return text; }
+                    }
+                } catch (e) { /* try next proxy */ }
+            }
+            return null;
+        }
+
+        // Same extraction patterns as the Flask app (app.py).
+        function extractVideoUrl(html) {
+            var patterns = [
+                /(https:\/\/v\.pinimg\.com\/[^"'\s]+\.mp4)/,
+                /(https:\/\/i\.pinimg\.com\/[^"'\s]+\.mp4)/,
+                /(https:\/\/media\.giphy\.com\/[^"'\s]+\.mp4)/,
+                /(https:\/\/s\.pinimg\.com\/[^"'\s]+\.mp4)/,
+                /property="og:video(?::secure_url)?"\s+content="([^"]+\.mp4)"/,
+                /<meta\s+name="twitter:player:stream"\s+content="([^"]+\.mp4)"/,
+                /<video[^>]*>\s*<source[^>]*src="([^"]+)"/,
+                /<video[^>]*src="([^"]+)"/
+            ];
+            for (var i = 0; i < patterns.length; i++) {
+                var m = html.match(patterns[i]);
+                if (m && m[1] && m[1].indexOf('.mp4') !== -1) { return decodeURIComponent(m[1]); }
+            }
+            // JSON-LD / embedded JSON: contentUrl
+            var jsonScripts = html.match(/<script[^>]*type="application\/json"[^>]*>([\s\S]*?)<\/script>/g) || [];
+            for (var j = 0; j < jsonScripts.length; j++) {
+                var inner = jsonScripts[j].replace(/<script[^>]*>/, '').replace(/<\/script>/, '');
+                try {
+                    var data = JSON.parse(inner);
+                    var found = findVideoInJson(data, 0);
+                    if (found) { return found; }
+                } catch (e) { /* not JSON, skip */ }
+            }
+            return null;
+        }
+
+        function findVideoInJson(data, depth) {
+            if (depth > 8 || !data) { return null; }
+            if (typeof data === 'string') {
+                if (data.indexOf('.mp4') !== -1 && /^https?:\/\//.test(data)) { return data; }
+                return null;
+            }
+            if (Array.isArray(data)) {
+                for (var i = 0; i < data.length; i++) {
+                    var r = findVideoInJson(data[i], depth + 1);
+                    if (r) { return r; }
+                }
+                return null;
+            }
+            if (typeof data === 'object') {
+                var keys = ['contentUrl', 'video_url', 'url', 'src'];
+                for (var k = 0; k < keys.length; k++) {
+                    var v = data[keys[k]];
+                    if (typeof v === 'string' && v.indexOf('.mp4') !== -1) { return v; }
+                }
+                if (data.videos && typeof data.videos === 'object') {
+                    var qs = ['max_quality', 'high_quality', 'medium_quality', 'low_quality'];
+                    for (var q = 0; q < qs.length; q++) {
+                        if (data.videos[qs[q]] && data.videos[qs[q]].url) { return data.videos[qs[q]].url; }
+                    }
+                }
+                for (var key in data) {
+                    var res = findVideoInJson(data[key], depth + 1);
+                    if (res) { return res; }
+                }
+            }
+            return null;
+        }
+
+        function extractThumbnailUrl(html, videoUrl) {
+            var m = html.match(/<meta\s+property="og:image"\s+content="([^"]+)"/);
+            if (m) { return decodeURIComponent(m[1]); }
+            m = html.match(/<meta\s+name="twitter:image"\s+content="([^"]+)"/);
+            if (m) { return decodeURIComponent(m[1]); }
+            if (videoUrl && videoUrl.indexOf('.mp4') !== -1) { return videoUrl.replace(/\.mp4.*$/, '.jpg'); }
+            return null;
+        }
+
+        function showLoader() {
+            form.classList.add('hidden');
+            result.classList.add('hidden');
+            errorBox.classList.add('hidden');
+            loader.classList.remove('hidden');
+        }
+
+        function showResult(videoUrl, thumbUrl) {
+            loader.classList.add('hidden');
+            var parts = videoUrl.split('/');
+            var filename = parts[parts.length - 1].split('?')[0];
+            titleEl.textContent = decodeURIComponent(filename.replace(/\+/g, ' ').replace(/\.mp4$/, '')) || 'Pinterest Video';
+            sizeEl.innerHTML = '<i class="fas fa-file"></i> Unknown';
+            typeEl.innerHTML = '<i class="fas fa-video"></i> MP4';
+            dlLink.href = videoUrl;
+            dlLink.setAttribute('download', filename);
+            player.src = videoUrl;
+            player.classList.add('hidden');
+            if (thumbUrl) {
+                thumb.src = thumbUrl;
+                thumbWrap.classList.remove('hidden');
+                thumb.onerror = function () { thumbWrap.classList.add('hidden'); player.classList.remove('hidden'); };
+            } else {
+                thumbWrap.classList.add('hidden');
+                player.classList.remove('hidden');
+            }
+            result.classList.remove('hidden');
+        }
+
+        function showError(message) {
+            loader.classList.add('hidden');
+            errorText.textContent = message;
+            errorBox.classList.remove('hidden');
+            form.classList.add('hidden');
+            result.classList.add('hidden');
+        }
+
+        function resetForm() {
+            form.classList.remove('hidden');
+            result.classList.add('hidden');
+            errorBox.classList.add('hidden');
+            loader.classList.add('hidden');
+            input.value = '';
+            input.focus();
+        }
+
+        input.addEventListener('focus', function () { this.parentElement.classList.add('focused'); });
+        input.addEventListener('blur', function () { this.parentElement.classList.remove('focused'); });
+    });
+    </script>
+</body>
+</html>
